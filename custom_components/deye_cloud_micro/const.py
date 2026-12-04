@@ -29,6 +29,13 @@ TOKEN_MARGIN = 86400
 
 # Rythme des mises à jour (le cloud Deye ne se met à jour que toutes les 3 à 5 min)
 INTERVAL = timedelta(minutes=5)
+# La nuit (du coucher du soleil + 45 min au lever − 30 min) : le cloud n'est lu que toutes les 30 min
+INTERVAL_NIGHT = timedelta(minutes=30)
+SUN_MARGIN_BEFORE = timedelta(minutes=30)
+SUN_MARGIN_AFTER = timedelta(minutes=45)
+# Secours si le lever / coucher n'est pas calculable : heures locales fixes
+SOLAR_HOUR_START = 6
+SOLAR_HOUR_END = 22
 # Production du jour / mois / année
 INTERVAL_HISTORY = timedelta(minutes=15)
 # Production totale (somme des années) et liste des appareils

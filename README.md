@@ -21,7 +21,7 @@ Chaque valeur est prise à la meilleure source, avec repli automatique sur l'aut
 | **Puissance solaire** (W) | locale (10 s) ; Deye Cloud si le boîtier ne répond plus ; 0 la nuit |
 | **Production aujourd'hui** (kWh) | la plus haute des deux sources — **ne retombe jamais à 0 le soir** (le Deye remet son compteur à 0 en s'éteignant) ; remise à 0 à minuit |
 | Production hier / ce mois / cette année (kWh) | Deye Cloud |
-| **Production totale** (kWh) | compteur de l'onduleur (local ou Deye Cloud) |
+| **Production totale** (kWh) | compteur de l'onduleur (local ou Deye Cloud) ; ne descend jamais sous la dernière valeur affichée (le cloud a jusqu'à 5 min de retard sur le local) |
 | Heures pleine puissance aujourd'hui (h) | production du jour ÷ puissance installée |
 | État de l'onduleur | Deye Cloud : en ligne / alerte / hors ligne |
 | **Problème onduleur** (binaire) | alarme ou défaut signalé en local ou par Deye Cloud (jamais la nuit) |
@@ -45,7 +45,7 @@ Les réglages de protection réseau (limites de tension et de fréquence, anti-�
 - La nuit : puissances et courants à 0, tensions et température « indisponibles » au bout de 15 min, production gardée.
 - Après un redémarrage de Home Assistant : production du jour reprise (si elle date du jour même), total repris.
 - Identifiants refusés : Home Assistant propose de les ressaisir.
-- Deye Cloud n'étant mis à jour que toutes les 3 à 5 min, il est interrogé toutes les 5 min (historique toutes les 15 min).
+- Deye Cloud n'étant mis à jour que toutes les 3 à 5 min, il est interrogé toutes les 5 min le jour (historique toutes les 15 min), et **toutes les 30 min la nuit** (du coucher du soleil + 45 min au lever − 30 min, à la position de Home Assistant). La lecture locale, elle, ne change pas.
 
 ## Installation
 
@@ -69,6 +69,9 @@ Conseil : réservez l'adresse IP du boîtier dans votre box (bail DHCP statique)
 
 ### Avec l'intégration Solarman
 Les deux peuvent fonctionner ensemble (elles interrogent le même boîtier), mais une seule connexion locale suffit : une fois celle-ci validée, Solarman peut être supprimée.
+
+## Historique des versions
+- **0.2.8** — Deye Cloud lu toutes les 30 min la nuit (selon le lever et le coucher du soleil) au lieu de 5 min : environ 40 % d'appels en moins ; production totale qui ne baisse plus en passant du local au cloud ; diagnostic : adresse IP et numéro de série du boîtier Wi-Fi masqués, options et état de la connexion locale ajoutés.
 
 ## Remerciements
 - Registres du micro-onduleur : profil `deye_micro.yaml` de [ha-solarman](https://github.com/davidrapan/ha-solarman) (Deye Modbus protocol V118).

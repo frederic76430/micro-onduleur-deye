@@ -37,6 +37,8 @@ def _enable(enable_custom_integrations):
 @pytest.fixture(autouse=True)
 async def _paris(hass):
     await hass.config.async_set_time_zone("Europe/Paris")
+    # Rouen : le lever / coucher du soleil décide du rythme de lecture du cloud
+    hass.config.latitude, hass.config.longitude = 49.44, 1.10
 
 
 def _cloud(aioclient_mock, *, jour=0.45, mois=6.2, annees=((2025, 310.0), (2026, 280.5)),
@@ -209,7 +211,8 @@ async def test_mesures_appareil_ajoutees_plus_tard(hass, freezer, aioclient_mock
     await _setup(hass)
     assert er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{STATION}_{SN}_pv1_voltage") is None
     _cloud(aioclient_mock)
-    await _tick(hass, freezer, timedelta(minutes=6))
+    # La nuit, le cloud n'est relu que toutes les 30 min
+    await _tick(hass, freezer, timedelta(minutes=31))
     assert float(_etat(hass, f"{SN}_pv1_voltage").state) == 32.5
 
 
@@ -488,3 +491,46 @@ def test_noms_francais():
     assert nom_francais("TotalProduction1") == "Production totale PV1"
     assert nom_francais("TotalProduction2") == "Production totale PV2"
     assert nom_francais("PV1 Voltage") == "PV1 Voltage"
+
+
+async def test_rythme_jour_et_nuit(hass, freezer, aioclient_mock):
+    """5 min le jour, 30 min la nuit (selon le lever / coucher du soleil), sans « indisponible » la nuit."""
+    freezer.move_to("2026-11-06T12:00:00+01:00")
+    _cloud(aioclient_mock)
+    entry = await _setup(hass)
+    coordinator = entry.runtime_data
+    assert coordinator.update_interval == timedelta(minutes=5)
+    freezer.move_to("2026-11-06T23:00:00+01:00")
+    await coordinator.async_refresh()
+    assert coordinator.update_interval == timedelta(minutes=30)
+    # Une lecture de nuit manquée : dernières valeurs gardées
+    _cloud(aioclient_mock, latest_status=500)
+    await _tick(hass, freezer, timedelta(minutes=31))
+    assert _etat(hass, "e_today").state != "unavailable"
+
+
+async def test_production_totale_ne_baisse_pas(hass, freezer, aioclient_mock, boitier):
+    """Local 576,3 kWh puis le cloud (en retard) 576,1 : la production totale reste à 576,3."""
+    freezer.move_to("2026-11-06T12:00:00+01:00")
+    _cloud(aioclient_mock, total=576.1)
+    boitier.reponse = _registres(total=5763)
+    entry = await _setup_local(hass)
+    assert float(_etat(hass, "e_total").state) == 576.3
+    entry.runtime_data.local.data = {k: v for k, v in entry.runtime_data.local.data.items() if k != "e_total"}
+    entry.runtime_data.async_update_listeners()
+    await hass.async_block_till_done()
+    etat = _etat(hass, "e_total")
+    assert float(etat.state) == 576.3
+    assert etat.attributes["source"] == "memoire"
+
+
+async def test_diagnostics_boitier_masque(hass, freezer, aioclient_mock, boitier):
+    from custom_components.deye_cloud_micro.diagnostics import async_get_config_entry_diagnostics
+
+    freezer.move_to("2026-11-06T12:00:00+01:00")
+    _cloud(aioclient_mock)
+    entry = await _setup_local(hass)
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    texte = json.dumps(diag, default=str)
+    assert LOGGER_SN not in texte and "192.168" not in texte
+    assert diag["local"]["mesures"]

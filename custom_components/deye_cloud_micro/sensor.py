@@ -180,6 +180,8 @@ class StationSensor(DeyeCloudEntity, RestoreSensor):
         self._attr_suggested_display_precision = precision
 
     _restaure: float | None = None
+    # Production totale : plus haute valeur déjà affichée (le cloud a jusqu'à 5 min de retard sur le local)
+    _plancher: float = 0.0
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -218,7 +220,14 @@ class StationSensor(DeyeCloudEntity, RestoreSensor):
                 return self._restaure, "memoire"
             return (0.0 if self._cle == "e_today" else None), "aucune"
         source = max(valeurs, key=valeurs.get)
-        return valeurs[source], source
+        valeur = valeurs[source]
+        if self._cle == "e_total":
+            # Jamais en dessous de la dernière valeur affichée ni de celle d'avant le redémarrage
+            plancher = max(self._plancher, self._restaure or 0.0)
+            if valeur < plancher:
+                return plancher, "memoire"
+            self._plancher = valeur
+        return valeur, source
 
     @property
     def native_value(self) -> float | None:

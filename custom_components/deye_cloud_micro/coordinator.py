@@ -7,8 +7,10 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import SUN_EVENT_SUNRISE, SUN_EVENT_SUNSET
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -17,10 +19,15 @@ from .const import (
     DOMAIN,
     INTERVAL,
     INTERVAL_HISTORY,
+    INTERVAL_NIGHT,
     INTERVAL_SLOW,
     LOGGER,
     MAX_STALE,
     OFFLINE_AFTER,
+    SOLAR_HOUR_END,
+    SOLAR_HOUR_START,
+    SUN_MARGIN_AFTER,
+    SUN_MARGIN_BEFORE,
 )
 
 # Compteurs qui ne baissent jamais, sauf au changement de période indiqué
@@ -166,6 +173,18 @@ class DeyeCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._hier_lu: date | None = None
         self._last_hier: datetime | None = None
 
+    def heures_solaires(self, maintenant: datetime) -> bool:
+        """Vrai du lever du soleil − 30 min au coucher + 45 min (heures fixes en secours)."""
+        lever = get_astral_event_date(self.hass, SUN_EVENT_SUNRISE, maintenant.date())
+        coucher = get_astral_event_date(self.hass, SUN_EVENT_SUNSET, maintenant.date())
+        if lever is None or coucher is None:
+            return SOLAR_HOUR_START <= maintenant.hour < SOLAR_HOUR_END
+        return lever - SUN_MARGIN_BEFORE <= maintenant <= coucher + SUN_MARGIN_AFTER
+
+    def _ajuster_rythme(self, maintenant: datetime) -> None:
+        """Toutes les 5 min le jour, toutes les 30 min la nuit (rien à produire)."""
+        self.update_interval = INTERVAL if self.heures_solaires(maintenant) else INTERVAL_NIGHT
+
     @property
     def jour_donnees(self) -> date | None:
         """Jour auquel se rapportent les données du cloud."""
@@ -175,6 +194,7 @@ class DeyeCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         maintenant = dt_util.now()
         jour = maintenant.date()
+        self._ajuster_rythme(maintenant)
         precedent: dict[str, Any] = dict(self.data or {})
         nouveau: dict[str, Any] = dict(precedent)
         nouveau.setdefault("devices", {})
@@ -347,7 +367,9 @@ class DeyeCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _sans_reponse(self, precedent: dict[str, Any], maintenant: datetime, err: Exception) -> dict[str, Any]:
         """Le cloud ne répond pas : dernière valeur connue, puis indisponible."""
-        if precedent and self._last_success and maintenant - self._last_success < MAX_STALE:
+        # La nuit, une seule lecture manquée (30 min) ne doit pas rendre les capteurs indisponibles
+        limite = max(MAX_STALE, 2 * (self.update_interval or INTERVAL))
+        if precedent and self._last_success and maintenant - self._last_success < limite:
             LOGGER.debug("Deye Cloud injoignable, dernières valeurs conservées : %s", err)
             return precedent
         raise UpdateFailed(translation_domain=DOMAIN, translation_key="connection_error") from err

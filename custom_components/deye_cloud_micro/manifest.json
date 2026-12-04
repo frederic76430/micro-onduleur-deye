@@ -1,6 +1,9 @@
 {
   "domain": "deye_cloud_micro",
   "name": "Deye Cloud (micro-onduleur)",
+  "categories": [
+    "energy.solar_batteries"
+  ],
   "codeowners": [
     "@frederic76430"
   ],
